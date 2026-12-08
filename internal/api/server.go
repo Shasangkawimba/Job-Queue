@@ -14,8 +14,8 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 
-	"github.com/example/jobqueue/internal/metrics"
-	"github.com/example/jobqueue/internal/store"
+	"github.com/Shasangkawimba/Job-Queue/internal/metrics"
+	"github.com/Shasangkawimba/Job-Queue/internal/store"
 )
 
 // Server merangkai router HTTP di atas store.

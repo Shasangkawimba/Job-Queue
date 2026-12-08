@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/example/jobqueue/internal/api"
-	"github.com/example/jobqueue/internal/store"
+	"github.com/Shasangkawimba/Job-Queue/internal/api"
+	"github.com/Shasangkawimba/Job-Queue/internal/store"
 )
 
 // TestStreamSendsSnapshot memastikan /v1/stream mengirim event snapshot

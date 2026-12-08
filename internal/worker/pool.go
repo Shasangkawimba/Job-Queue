@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/example/jobqueue/internal/store"
+	"github.com/Shasangkawimba/Job-Queue/internal/store"
 )
 
 // HandlerFunc memproses satu job. Handler wajib idempoten karena sistem ini

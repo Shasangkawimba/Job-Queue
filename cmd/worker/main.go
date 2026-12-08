@@ -13,10 +13,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/example/jobqueue/internal/config"
-	"github.com/example/jobqueue/internal/metrics"
-	"github.com/example/jobqueue/internal/store"
-	"github.com/example/jobqueue/internal/worker"
+	"github.com/Shasangkawimba/Job-Queue/internal/config"
+	"github.com/Shasangkawimba/Job-Queue/internal/metrics"
+	"github.com/Shasangkawimba/Job-Queue/internal/store"
+	"github.com/Shasangkawimba/Job-Queue/internal/worker"
 )
 
 func main() {

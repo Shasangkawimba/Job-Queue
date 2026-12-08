@@ -146,6 +146,6 @@ Postgres), lalu `tsc` dan `next build` untuk dashboard.
 
 ## Catatan
 
-- Ganti module path `github.com/example/jobqueue` dengan path repo kamu.
+- Module path: `github.com/Shasangkawimba/Job-Queue` (sesuai lokasi repo).
 - Skema: `internal/store/migrations/0001_jobs.sql`, ditambahkan lewat file baru
   berurutan (`0002_...`), bukan dengan mengedit migrasi lama.

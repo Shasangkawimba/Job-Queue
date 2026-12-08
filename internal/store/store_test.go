@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/example/jobqueue/internal/store"
+	"github.com/Shasangkawimba/Job-Queue/internal/store"
 )
 
 // newStore membuka store ke TEST_DATABASE_URL dan mengosongkan tabel jobs.

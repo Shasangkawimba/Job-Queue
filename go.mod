@@ -1,4 +1,4 @@
-module github.com/example/jobqueue
+module github.com/Shasangkawimba/Job-Queue
 
 go 1.23
 
