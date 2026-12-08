@@ -1,0 +1,17 @@
+# binary hasil build di root repo
+/bin/
+/jobqueue
+/api
+/worker
+/migrate
+
+# env lokal
+.env
+
+# editor / OS
+.idea/
+.vscode/
+.DS_Store
+
+# tangkapan layar kerja (bukan bagian repo)
+/artifacts/
