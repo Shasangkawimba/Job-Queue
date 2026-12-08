@@ -2,7 +2,6 @@
 package api
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -34,22 +33,7 @@ func NewServer(st *store.Store, log *slog.Logger, reg *metrics.Registry) *Server
 	if reg == nil {
 		reg = metrics.NewRegistry()
 	}
-	metrics.RegisterQueueGauges(reg, func(ctx context.Context) (metrics.QueueSnapshot, error) {
-		snap, err := st.Stats(ctx)
-		if err != nil {
-			return metrics.QueueSnapshot{}, err
-		}
-		q := metrics.QueueSnapshot{
-			Pending: snap.Pending,
-			Running: snap.Running,
-			Done:    snap.Done,
-			Dead:    snap.Dead,
-		}
-		if snap.OldestPendingAge != nil {
-			q.OldestPendingSeconds = *snap.OldestPendingAge
-		}
-		return q, nil
-	})
+	metrics.RegisterQueueGauges(reg, metrics.StoreQueueSource(st))
 	return &Server{store: st, log: log, reg: reg}
 }
 

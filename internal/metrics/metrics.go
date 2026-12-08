@@ -7,7 +7,6 @@ package metrics
 
 import (
 	"io"
-	"math"
 	"net/http"
 	"sort"
 	"strconv"
@@ -144,15 +143,11 @@ func (c *Counter) Add(v float64) {
 	c.mu.Unlock()
 }
 
-// Value mengembalikan nilai sekarang.
-func (c *Counter) Value() float64 {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.value
-}
-
 func (c *Counter) write(w *strings.Builder) {
-	w.WriteString(sample(c.name, nil, c.Value()))
+	c.mu.Lock()
+	v := c.value
+	c.mu.Unlock()
+	w.WriteString(sample(c.name, nil, v))
 }
 
 // DefaultBuckets dipakai histogram durasi klaim: 0,5 ms sampai 5 detik.
@@ -185,13 +180,6 @@ func (h *Histogram) Observe(v float64) {
 	}
 	h.count++
 	h.sum += v
-}
-
-// Count mengembalikan jumlah observasi.
-func (h *Histogram) Count() uint64 {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return h.count
 }
 
 // Quantile menaksir kuantil (0..1) dari isi bucket.
@@ -289,18 +277,24 @@ func (g *GaugeFunc) write(w *strings.Builder) {
 	}
 }
 
-// labelsKey menghasilkan kunci stabil untuk sekumpulan label.
-func labelsKey(labels map[string]string) string {
-	if len(labels) == 0 {
-		return ""
-	}
+// sortedKeys mengembalikan nama label terurut, supaya kunci seri dan urutan
+// baris exposition selalu stabil.
+func sortedKeys(labels map[string]string) []string {
 	keys := make([]string, 0, len(labels))
 	for k := range labels {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
+	return keys
+}
+
+// labelsKey menghasilkan kunci stabil untuk sekumpulan label.
+func labelsKey(labels map[string]string) string {
+	if len(labels) == 0 {
+		return ""
+	}
 	var b strings.Builder
-	for _, k := range keys {
+	for _, k := range sortedKeys(labels) {
 		b.WriteString(k)
 		b.WriteString("=")
 		b.WriteString(labels[k])
@@ -314,13 +308,8 @@ func sample(name string, labels map[string]string, v float64) string {
 	var b strings.Builder
 	b.WriteString(name)
 	if len(labels) > 0 {
-		keys := make([]string, 0, len(labels))
-		for k := range labels {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
 		b.WriteString("{")
-		for i, k := range keys {
+		for i, k := range sortedKeys(labels) {
 			if i > 0 {
 				b.WriteString(",")
 			}
@@ -338,12 +327,6 @@ func sample(name string, labels map[string]string, v float64) string {
 }
 
 func formatFloat(v float64) string {
-	if math.IsInf(v, 1) {
-		return "+Inf"
-	}
-	if math.IsNaN(v) {
-		return "NaN"
-	}
 	return strconv.FormatFloat(v, 'g', -1, 64)
 }
 

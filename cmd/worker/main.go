@@ -91,22 +91,7 @@ func run(log *slog.Logger) error {
 	// Metrik proses ini (klaim, retry, throughput) hanya bisa dilihat dari
 	// dalam worker, jadi worker membuka port metrics sendiri.
 	mw := metrics.NewWorker()
-	metrics.RegisterQueueGauges(mw.Registry(), func(ctx context.Context) (metrics.QueueSnapshot, error) {
-		snap, err := st.Stats(ctx)
-		if err != nil {
-			return metrics.QueueSnapshot{}, err
-		}
-		q := metrics.QueueSnapshot{
-			Pending: snap.Pending,
-			Running: snap.Running,
-			Done:    snap.Done,
-			Dead:    snap.Dead,
-		}
-		if snap.OldestPendingAge != nil {
-			q.OldestPendingSeconds = *snap.OldestPendingAge
-		}
-		return q, nil
-	})
+	metrics.RegisterQueueGauges(mw.Registry(), metrics.StoreQueueSource(st))
 
 	stopMetrics := startMetricsServer(log, mw.Registry())
 	defer stopMetrics()

@@ -41,6 +41,5 @@ export interface LiveMetrics {
   throughput_per_second?: number | null;
   claim_p99_seconds?: number | null;
   retries_total?: number | null;
-  dead_total?: number | null;
   pending?: number | null;
 }

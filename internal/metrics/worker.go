@@ -10,12 +10,12 @@ import "time"
 type Worker struct {
 	reg *Registry
 
-	ClaimedTotal     *Counter
-	CompletedTotal   *Counter
-	RetriesTotal     *Counter
-	DeadTotal        *Counter
-	ClaimErrorsTotal *Counter
-	ClaimDuration    *Histogram
+	claimedTotal     *Counter
+	completedTotal   *Counter
+	retriesTotal     *Counter
+	deadTotal        *Counter
+	claimErrorsTotal *Counter
+	claimDuration    *Histogram
 
 	rate *Rate
 }
@@ -25,18 +25,18 @@ func NewWorker() *Worker {
 	reg := NewRegistry()
 	w := &Worker{
 		reg:              reg,
-		ClaimedTotal:     reg.Counter("jobqueue_jobs_claimed_total", "Jumlah job yang berhasil diklaim worker."),
-		CompletedTotal:   reg.Counter("jobqueue_jobs_completed_total", "Jumlah job yang selesai sukses."),
-		RetriesTotal:     reg.Counter("jobqueue_jobs_retries_total", "Jumlah job yang dikembalikan ke antrean untuk retry."),
-		DeadTotal:        reg.Counter("jobqueue_jobs_dead_total", "Jumlah job yang gagal permanen."),
-		ClaimErrorsTotal: reg.Counter("jobqueue_claim_errors_total", "Jumlah query klaim yang gagal."),
-		ClaimDuration:    reg.Histogram("jobqueue_claim_duration_seconds", "Durasi query klaim job (detik).", nil),
+		claimedTotal:     reg.Counter("jobqueue_jobs_claimed_total", "Jumlah job yang berhasil diklaim worker."),
+		completedTotal:   reg.Counter("jobqueue_jobs_completed_total", "Jumlah job yang selesai sukses."),
+		retriesTotal:     reg.Counter("jobqueue_jobs_retries_total", "Jumlah job yang dikembalikan ke antrean untuk retry."),
+		deadTotal:        reg.Counter("jobqueue_jobs_dead_total", "Jumlah job yang gagal permanen."),
+		claimErrorsTotal: reg.Counter("jobqueue_claim_errors_total", "Jumlah query klaim yang gagal."),
+		claimDuration:    reg.Histogram("jobqueue_claim_duration_seconds", "Durasi query klaim job (detik).", nil),
 		rate:             NewRate(60 * time.Second),
 	}
 
 	reg.GaugeFunc("jobqueue_claim_duration_p99_seconds",
 		"Perkiraan p99 durasi klaim, dihitung dari bucket histogram.", nil,
-		func() float64 { return w.ClaimDuration.Quantile(0.99) })
+		func() float64 { return w.claimDuration.Quantile(0.99) })
 
 	reg.GaugeFunc("jobqueue_throughput_per_second",
 		"Job selesai per detik, rata-rata 60 detik terakhir.", nil,
@@ -51,21 +51,21 @@ func (w *Worker) Registry() *Registry { return w.reg }
 // Claim mencatat satu putaran klaim. Error saat shutdown tidak dicatat pemanggil.
 func (w *Worker) Claim(d time.Duration, count int, err error) {
 	if err != nil {
-		w.ClaimErrorsTotal.Inc()
+		w.claimErrorsTotal.Inc()
 		return
 	}
-	w.ClaimDuration.Observe(d.Seconds())
-	w.ClaimedTotal.Add(float64(count))
+	w.claimDuration.Observe(d.Seconds())
+	w.claimedTotal.Add(float64(count))
 }
 
 // Completed mencatat job yang selesai sukses.
 func (w *Worker) Completed() {
-	w.CompletedTotal.Inc()
+	w.completedTotal.Inc()
 	w.rate.Add(1)
 }
 
 // Retried mencatat job yang dikembalikan ke antrean.
-func (w *Worker) Retried() { w.RetriesTotal.Inc() }
+func (w *Worker) Retried() { w.retriesTotal.Inc() }
 
 // Dead mencatat job yang gagal permanen.
-func (w *Worker) Dead() { w.DeadTotal.Inc() }
+func (w *Worker) Dead() { w.deadTotal.Inc() }
