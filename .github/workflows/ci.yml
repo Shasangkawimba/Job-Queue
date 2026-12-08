@@ -76,3 +76,64 @@ jobs:
 
       - name: build
         run: npm run build
+
+  # Membuktikan Dockerfile dan docker-compose.yml benar-benar jalan: image
+  # dibangun, migrate selesai, api/worker sehat, satu job diproses, dan
+  # Prometheus berhasil scrape kedua service.
+  docker:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: docker compose up (build image + seluruh stack)
+        run: docker compose up -d --build --wait --wait-timeout 240
+
+      - name: api sehat
+        run: curl -fsS http://localhost:8080/healthz
+
+      - name: worker mengekspor metrics
+        run: curl -fsS http://localhost:9091/metrics | grep -q jobqueue_jobs_claimed_total
+
+      - name: job diproses end-to-end
+        run: |
+          curl -fsS -X POST http://localhost:8080/v1/jobs \
+            -d '{"kind":"echo","payload":{"message":"ci"}}' > /dev/null
+          for _ in $(seq 1 30); do
+            if curl -fsS http://localhost:9091/metrics | grep -qE '^jobqueue_jobs_claimed_total [1-9]'; then
+              echo "job diklaim worker di dalam container"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "worker tidak mengklaim job dalam 60 detik"
+          exit 1
+
+      - name: Prometheus scrape api dan worker
+        run: |
+          for _ in $(seq 1 30); do
+            if python3 - <<'PY'
+          import json, urllib.request
+
+          data = json.load(urllib.request.urlopen("http://localhost:9090/api/v1/targets"))
+          health = {t["labels"]["job"]: t["health"] for t in data["data"]["activeTargets"]}
+          print(health)
+          jobs = ("jobqueue-api", "jobqueue-worker")
+          raise SystemExit(0 if all(health.get(j) == "up" for j in jobs) else 1)
+          PY
+            then
+              echo "target api dan worker UP"
+              exit 0
+            fi
+            sleep 3
+          done
+          echo "target Prometheus belum UP dalam 90 detik"
+          exit 1
+
+      - name: log container saat gagal
+        if: failure()
+        run: docker compose logs --no-color
+
+      - name: bersihkan
+        if: always()
+        run: docker compose down -v
