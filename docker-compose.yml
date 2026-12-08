@@ -20,5 +20,23 @@ services:
       - -c
       - max_connections=200
 
+  # API dan worker sengaja tetap jalan di host (`make api` / `make worker`),
+  # jadi Prometheus menembak port host lewat host.docker.internal.
+  prometheus:
+    image: prom/prometheus:v3.1.0
+    container_name: jobqueue-prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./deploy/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - promdata:/prometheus
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=6h
+
 volumes:
   pgdata:
+  promdata:

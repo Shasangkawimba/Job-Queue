@@ -20,7 +20,7 @@ web              dashboard Next.js (App Router) + SSE proxy
 ## Menjalankan
 
 ```bash
-make up          # Postgres 16 di docker
+make up          # Postgres 16 + Prometheus di docker
 make migrate
 make run         # api :8080 + worker
 make web-install # sekali saja
@@ -103,14 +103,18 @@ Dua sumber, sesuai pembagian kerjanya:
 curl -s localhost:9091/metrics | grep -E 'p99|retries|throughput'
 ```
 
-Scrape keduanya dari Prometheus:
+Prometheus ikut naik lewat `make up` dan sudah dikonfigurasi di
+`deploy/prometheus.yml` (scrape tiap 5 detik ke `host.docker.internal:8080` dan
+`:9091`, karena API dan worker jalan di host). Buka <http://localhost:9090>,
+lalu cek **Status → Targets**: keduanya harus `UP` setelah `make run`.
 
-```yaml
-scrape_configs:
-  - job_name: jobqueue-api
-    static_configs: [{ targets: ["localhost:8080"] }]
-  - job_name: jobqueue-worker
-    static_configs: [{ targets: ["localhost:9091"] }]
+Query yang langsung berguna:
+
+```promql
+rate(jobqueue_jobs_completed_total[1m])                    # job selesai per detik
+histogram_quantile(0.99, rate(jobqueue_claim_duration_seconds_bucket[5m]))
+rate(jobqueue_jobs_retries_total[5m])                      # retry per detik
+jobqueue_queue_length{status="pending"}                    # panjang antrean
 ```
 
 Dashboard menampilkan empat angka ini di strip bawah penghitung (throughput,

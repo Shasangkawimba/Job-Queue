@@ -1,0 +1,17 @@
+# Scrape config untuk Prometheus di docker-compose.
+#
+# API dan worker dijalankan di host (make api / make worker), jadi targetnya
+# host.docker.internal. Ganti ke nama service bila nanti keduanya ikut
+# dijalankan sebagai container.
+global:
+  scrape_interval: 5s
+  scrape_timeout: 3s
+
+scrape_configs:
+  - job_name: jobqueue-api
+    static_configs:
+      - targets: ["host.docker.internal:8080"]
+
+  - job_name: jobqueue-worker
+    static_configs:
+      - targets: ["host.docker.internal:9091"]
