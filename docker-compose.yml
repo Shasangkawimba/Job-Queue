@@ -1,3 +1,16 @@
+# Seluruh stack dalam satu perintah: make up
+#
+# Satu image (Dockerfile multi-stage) dipakai api, worker, dan migrate;
+# `command:` yang memilih binary. migrate adalah service one-shot: api dan
+# worker menunggu ia selesai dengan exit 0 sebelum start.
+
+x-app: &app
+  build:
+    context: .
+  image: jobqueue:local
+
+x-dsn: &dsn postgres://jobs:jobs@postgres:5432/jobs?sslmode=disable
+
 services:
   postgres:
     image: postgres:16-alpine
@@ -20,8 +33,59 @@ services:
       - -c
       - max_connections=200
 
-  # API dan worker sengaja tetap jalan di host (`make api` / `make worker`),
-  # jadi Prometheus menembak port host lewat host.docker.internal.
+  migrate:
+    <<: *app
+    command: ["/usr/local/bin/migrate"]
+    environment:
+      DATABASE_URL: *dsn
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    <<: *app
+    environment:
+      DATABASE_URL: *dsn
+      API_ADDR: ":8080"
+      DB_MAX_CONNS: "10"
+      LOG_LEVEL: info
+    ports:
+      - "8080:8080"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+    restart: unless-stopped
+
+  worker:
+    <<: *app
+    command: ["/usr/local/bin/worker"]
+    environment:
+      DATABASE_URL: *dsn
+      WORKERS: "4"
+      CLAIM_BATCH_SIZE: "5"
+      POLL_INTERVAL: 500ms
+      METRICS_ADDR: ":9091"
+      LOG_LEVEL: info
+    ports:
+      - "9091:9091"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9091/metrics"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+    restart: unless-stopped
+
   prometheus:
     image: prom/prometheus:v3.1.0
     container_name: jobqueue-prometheus
@@ -30,8 +94,11 @@ services:
     volumes:
       - ./deploy/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - promdata:/prometheus
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
+    depends_on:
+      api:
+        condition: service_healthy
+      worker:
+        condition: service_healthy
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.path=/prometheus

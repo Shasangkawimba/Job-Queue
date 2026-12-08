@@ -14,18 +14,38 @@ internal/store   semua SQL: claim, complete, fail, lease, stats
 internal/worker  pool, registry handler, backoff
 internal/api     enqueue, inspeksi, stream, /metrics
 internal/metrics exporter Prometheus kecil (counter, histogram, rate, gauge)
+deploy           scrape config Prometheus
+Dockerfile       image multi-stage untuk api, worker, dan migrate
 web              dashboard Next.js (App Router) + SSE proxy
 ```
 
 ## Menjalankan
 
+Seluruh backend dalam container, satu perintah:
+
 ```bash
-make up          # Postgres 16 + Prometheus di docker
-make migrate
-make run         # api :8080 + worker
-make web-install # sekali saja
-make dev         # api + worker + dashboard :3000
+make up                          # postgres + migrate + api + worker + prometheus
+make web-install && make web-dev # dashboard :3000 (sekali install)
 ```
+
+Atau api + worker di host supaya bisa diubah tanpa rebuild image:
+
+```bash
+make infra      # postgres + prometheus saja
+make migrate    # migrasi lewat Go di host
+make run        # api :8080 + worker :9091
+```
+
+Pilih salah satu — keduanya memakai port 8080/9091 yang sama.
+
+### Image
+
+`Dockerfile` dua tahap: `golang:1.23-alpine` membangun tiga binary statis
+(`api`, `worker`, `migrate`), lalu `alpine` minimal berisi ketiganya dan jalan
+sebagai user non-root (uid 10001). Satu image dipakai semua service, `command:`
+di compose yang memilih binary. `migrate` adalah service one-shot; api dan
+worker menunggu `condition: service_completed_successfully`, dan Prometheus baru
+start setelah healthcheck keduanya lolos.
 
 Kirim job:
 
@@ -104,9 +124,11 @@ curl -s localhost:9091/metrics | grep -E 'p99|retries|throughput'
 ```
 
 Prometheus ikut naik lewat `make up` dan sudah dikonfigurasi di
-`deploy/prometheus.yml` (scrape tiap 5 detik ke `host.docker.internal:8080` dan
-`:9091`, karena API dan worker jalan di host). Buka <http://localhost:9090>,
-lalu cek **Status → Targets**: keduanya harus `UP` setelah `make run`.
+`deploy/prometheus.yml`: scrape tiap 5 detik ke service compose `api:8080` dan
+`worker:9091`. Buka <http://localhost:9090>, lalu cek **Status → Targets**:
+keduanya harus `UP`. Kalau api/worker dijalankan di host (`make run`), ubah
+target ke `host.docker.internal:8080` dan `:9091` plus `extra_hosts:
+["host.docker.internal:host-gateway"]` di service Prometheus.
 
 Query yang langsung berguna:
 

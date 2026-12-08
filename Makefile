@@ -1,13 +1,16 @@
 GO      ?= go
 DATABASE_URL ?= postgres://jobs:jobs@localhost:5432/jobs?sslmode=disable
 
-.PHONY: up down migrate api worker run web-install web-dev dev test test-race vet fmt build tidy
+.PHONY: up down infra migrate api worker run web-install web-dev dev test test-race vet fmt build tidy
 
-up: ## jalankan Postgres
-	docker compose up -d --wait
+up: ## build image + seluruh stack (postgres, migrate, api, worker, prometheus)
+	docker compose up -d --build --wait
 
-down: ## hentikan Postgres (data tetap di volume)
+down: ## hentikan seluruh stack (data tetap di volume)
 	docker compose down
+
+infra: ## hanya Postgres + Prometheus (untuk `make run` di host)
+	docker compose up -d --wait postgres prometheus
 
 migrate: ## terapkan migrasi SQL
 	DATABASE_URL="$(DATABASE_URL)" $(GO) run ./cmd/migrate
