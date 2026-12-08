@@ -107,22 +107,33 @@ func (c *Config) withDefaults() {
 	}
 }
 
+// Observer menerima kejadian dari pool untuk dijadikan metrik. Boleh nil
+// (mis. di test yang tidak peduli metrik). Implementasinya ada di package
+// metrics, sehingga worker tidak bergantung pada library metrics apa pun.
+type Observer interface {
+	Claim(d time.Duration, count int, err error)
+	Completed()
+	Retried()
+	Dead()
+}
+
 // Pool menjalankan N goroutine yang mengklaim dan mengeksekusi job.
 type Pool struct {
 	cfg      Config
 	store    *store.Store
 	registry *Registry
 	log      *slog.Logger
+	obs      Observer
 	wg       sync.WaitGroup
 }
 
 // New membuat pool baru.
-func New(st *store.Store, reg *Registry, cfg Config, log *slog.Logger) *Pool {
+func New(st *store.Store, reg *Registry, cfg Config, log *slog.Logger, obs Observer) *Pool {
 	cfg.withDefaults()
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Pool{cfg: cfg, store: st, registry: reg, log: log.With("component", "worker", "worker_id", cfg.WorkerID)}
+	return &Pool{cfg: cfg, store: st, registry: reg, log: log.With("component", "worker", "worker_id", cfg.WorkerID), obs: obs}
 }
 
 // Run menjalankan worker sampai ctx dibatalkan, lalu menunggu job in-flight
@@ -174,7 +185,12 @@ func (p *Pool) loop(ctx context.Context, n int) {
 			return
 		}
 
+		claimStart := time.Now()
 		jobs, err := p.store.ClaimBatch(ctx, p.cfg.WorkerID, p.cfg.BatchSize, p.cfg.Lease)
+		// Error karena shutdown bukan kegagalan klaim, jadi tidak dihitung.
+		if p.obs != nil && ctx.Err() == nil {
+			p.obs.Claim(time.Since(claimStart), len(jobs), err)
+		}
 		if err != nil {
 			if ctx.Err() != nil {
 				return
@@ -227,6 +243,9 @@ func (p *Pool) execute(job store.Job, log *slog.Logger) {
 			log.Error("job sukses tapi gagal menandai done (akan di-reclaim)", "err", err, "durasi", elapsed)
 			return
 		}
+		if p.obs != nil {
+			p.obs.Completed()
+		}
 		log.Info("job selesai", "durasi", elapsed)
 		return
 	}
@@ -240,8 +259,14 @@ func (p *Pool) execute(job store.Job, log *slog.Logger) {
 		return
 	}
 	if res.Status == store.StatusDead {
+		if p.obs != nil {
+			p.obs.Dead()
+		}
 		log.Error("job gagal permanen", "err", err, "durasi", elapsed)
 		return
+	}
+	if p.obs != nil {
+		p.obs.Retried()
 	}
 	log.Warn("job gagal, akan di-retry", "err", err, "retry_at", res.RetryAt, "durasi", elapsed)
 }

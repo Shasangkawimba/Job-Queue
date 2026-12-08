@@ -34,3 +34,13 @@ export interface Snapshot {
 }
 
 export type ConnectionState = "connecting" | "live" | "reconnecting" | "offline";
+
+/** Ringkasan /metrics worker; bernilai null bila worker tidak menjawab. */
+export interface LiveMetrics {
+  available: boolean;
+  throughput_per_second?: number | null;
+  claim_p99_seconds?: number | null;
+  retries_total?: number | null;
+  dead_total?: number | null;
+  pending?: number | null;
+}

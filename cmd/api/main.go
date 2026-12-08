@@ -13,6 +13,7 @@ import (
 
 	"github.com/example/jobqueue/internal/api"
 	"github.com/example/jobqueue/internal/config"
+	"github.com/example/jobqueue/internal/metrics"
 	"github.com/example/jobqueue/internal/store"
 )
 
@@ -40,7 +41,7 @@ func run(log *slog.Logger) error {
 
 	srv := &http.Server{
 		Addr:              config.Env("API_ADDR", ":8080"),
-		Handler:           api.NewServer(st, log).Routes(),
+		Handler:           api.NewServer(st, log, metrics.NewRegistry()).Routes(),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      30 * time.Second,

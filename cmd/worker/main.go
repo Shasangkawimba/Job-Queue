@@ -4,14 +4,17 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
 	"time"
 
 	"github.com/example/jobqueue/internal/config"
+	"github.com/example/jobqueue/internal/metrics"
 	"github.com/example/jobqueue/internal/store"
 	"github.com/example/jobqueue/internal/worker"
 )
@@ -85,8 +88,59 @@ func run(log *slog.Logger) error {
 		HeartbeatEvery: config.DurationEnv("HEARTBEAT_INTERVAL", 10*time.Second),
 	}
 
-	pool := worker.New(st, registry, cfg, log)
+	// Metrik proses ini (klaim, retry, throughput) hanya bisa dilihat dari
+	// dalam worker, jadi worker membuka port metrics sendiri.
+	mw := metrics.NewWorker()
+	metrics.RegisterQueueGauges(mw.Registry(), func(ctx context.Context) (metrics.QueueSnapshot, error) {
+		snap, err := st.Stats(ctx)
+		if err != nil {
+			return metrics.QueueSnapshot{}, err
+		}
+		q := metrics.QueueSnapshot{
+			Pending: snap.Pending,
+			Running: snap.Running,
+			Done:    snap.Done,
+			Dead:    snap.Dead,
+		}
+		if snap.OldestPendingAge != nil {
+			q.OldestPendingSeconds = *snap.OldestPendingAge
+		}
+		return q, nil
+	})
+
+	stopMetrics := startMetricsServer(log, mw.Registry())
+	defer stopMetrics()
+
+	pool := worker.New(st, registry, cfg, log, mw)
 	return pool.Run(ctx)
+}
+
+// startMetricsServer membuka endpoint /metrics di METRICS_ADDR. Kegagalan
+// membuka port hanya dicatat: worker tetap harus jalan walau metrics mati.
+func startMetricsServer(log *slog.Logger, reg *metrics.Registry) func() {
+	mux := http.NewServeMux()
+	mux.Handle("/metrics", reg.Handler())
+
+	srv := &http.Server{
+		Addr:              config.Env("METRICS_ADDR", ":9091"),
+		Handler:           mux,
+		ReadHeaderTimeout: 5 * time.Second,
+	}
+
+	go func() {
+		log.Info("metrics listening", "addr", srv.Addr)
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Error("server metrics berhenti", "err", err)
+		}
+	}()
+
+	return func() {
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := srv.Shutdown(shutdownCtx); err != nil {
+			log.Warn("gagal menutup server metrics", "err", err)
+		}
+	}
 }
 
 func parseLevel(s string) slog.Level {

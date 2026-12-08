@@ -2,6 +2,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -13,6 +14,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 
+	"github.com/example/jobqueue/internal/metrics"
 	"github.com/example/jobqueue/internal/store"
 )
 
@@ -20,14 +22,35 @@ import (
 type Server struct {
 	store *store.Store
 	log   *slog.Logger
+	reg   *metrics.Registry
 }
 
-// NewServer membuat server API.
-func NewServer(st *store.Store, log *slog.Logger) *Server {
+// NewServer membuat server API. Registry metrics boleh nil (dibuat baru),
+// dan panjang antrean didaftarkan sebagai gauge dari database.
+func NewServer(st *store.Store, log *slog.Logger, reg *metrics.Registry) *Server {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Server{store: st, log: log}
+	if reg == nil {
+		reg = metrics.NewRegistry()
+	}
+	metrics.RegisterQueueGauges(reg, func(ctx context.Context) (metrics.QueueSnapshot, error) {
+		snap, err := st.Stats(ctx)
+		if err != nil {
+			return metrics.QueueSnapshot{}, err
+		}
+		q := metrics.QueueSnapshot{
+			Pending: snap.Pending,
+			Running: snap.Running,
+			Done:    snap.Done,
+			Dead:    snap.Dead,
+		}
+		if snap.OldestPendingAge != nil {
+			q.OldestPendingSeconds = *snap.OldestPendingAge
+		}
+		return q, nil
+	})
+	return &Server{store: st, log: log, reg: reg}
 }
 
 // Routes mengembalikan http.Handler lengkap dengan middleware.
@@ -38,6 +61,9 @@ func (s *Server) Routes() http.Handler {
 	r.Use(middleware.Recoverer)
 
 	r.Get("/healthz", s.handleHealth)
+
+	// Metrik Prometheus: panjang antrean dibaca dari database saat scrape.
+	r.Handle("/metrics", s.reg.Handler())
 
 	// Stream SSE sengaja di luar middleware.Timeout: koneksi berumur panjang,
 	// sedangkan endpoint lain dibatasi 15 detik.

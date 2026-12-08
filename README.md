@@ -12,7 +12,8 @@ cmd/worker   worker pool (heartbeat lease, retry, graceful shutdown)
 cmd/migrate  runner migrasi SQL (embedded)
 internal/store   semua SQL: claim, complete, fail, lease, stats
 internal/worker  pool, registry handler, backoff
-internal/api     enqueue, inspeksi, stream
+internal/api     enqueue, inspeksi, stream, /metrics
+internal/metrics exporter Prometheus kecil (counter, histogram, rate, gauge)
 web              dashboard Next.js (App Router) + SSE proxy
 ```
 
@@ -78,16 +79,55 @@ Keputusan yang membentuk desainnya:
 | GET    | `/v1/jobs/{id}` | detail satu job                              |
 | GET    | `/v1/stats`     | hitungan per status + tunggu terlama         |
 | GET    | `/v1/stream`    | SSE `snapshot` tiap 1 detik (stats + job)    |
+| GET    | `/metrics`      | metrik Prometheus (`:8080`, panjang antrean) |
 | GET    | `/healthz`      | cek koneksi database                         |
 
 Dashboard membuka `/api/stream` di origin Next.js, yang mem-proxy ke API Go. Browser
 tidak pernah bicara langsung ke port 8080, jadi tidak ada CORS dan API bisa tetap
 internal.
 
+## Metrik
+
+Dua sumber, sesuai pembagian kerjanya:
+
+- **API** (`:8080/metrics`) — isi tabel jobs saat scrape: `jobqueue_queue_length{status}`
+  dan `jobqueue_oldest_pending_seconds`.
+- **Worker** (`METRICS_ADDR`, default `:9091/metrics`) — yang hanya diketahui
+  proses pekerja: `jobqueue_claim_duration_seconds` (histogram) dan
+  `jobqueue_claim_duration_p99_seconds`, `jobqueue_jobs_claimed_total`,
+  `jobqueue_jobs_completed_total`, `jobqueue_jobs_retries_total`,
+  `jobqueue_jobs_dead_total`, `jobqueue_claim_errors_total`, serta
+  `jobqueue_throughput_per_second` (rata-rata 60 detik terakhir).
+
+```bash
+curl -s localhost:9091/metrics | grep -E 'p99|retries|throughput'
+```
+
+Scrape keduanya dari Prometheus:
+
+```yaml
+scrape_configs:
+  - job_name: jobqueue-api
+    static_configs: [{ targets: ["localhost:8080"] }]
+  - job_name: jobqueue-worker
+    static_configs: [{ targets: ["localhost:9091"] }]
+```
+
+Dashboard menampilkan empat angka ini di strip bawah penghitung (throughput,
+p99 klaim, retry, panjang antrean). Angkanya dibaca lewat `/api/metrics` di
+Next.js — proxy ke `METRICS_BASE_URL` — jadi browser tidak perlu tahu port worker.
+Kalau worker tidak jalan, strip menampilkan `—` dan sisa dashboard tetap hidup.
+
+p99 dihitung dari bucket histogram dengan interpolasi linear, karena Prometheus
+sendiri baru menghitung kuantil saat query. Untuk angka yang presisi, pakai
+`histogram_quantile(0.99, rate(jobqueue_claim_duration_seconds_bucket[5m]))`.
+
 ## Konfigurasi
 
 Lihat `.env.example`. Yang paling berpengaruh: `WORKERS`, `CLAIM_BATCH_SIZE`,
-`JOB_LEASE`, `DRAIN_TIMEOUT`, `BASE_BACKOFF`, `HEARTBEAT_INTERVAL`.
+`JOB_LEASE`, `DRAIN_TIMEOUT`, `BASE_BACKOFF`, `HEARTBEAT_INTERVAL`, `METRICS_ADDR`.
+Dashboard memakai `API_BASE_URL` (`:8080`) dan `METRICS_BASE_URL` (`:9091`),
+keduanya dibaca di sisi server Next.js.
 
 ## Test
 

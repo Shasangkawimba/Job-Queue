@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import JobDetail from "@/components/job-detail";
 import JobsTable from "@/components/jobs-table";
+import MetricsStrip from "@/components/metrics-strip";
 import Throughput, { type Bin } from "@/components/throughput";
 import { statusLabel } from "@/components/status";
 import { clock, count, duration } from "@/lib/format";
@@ -160,6 +161,8 @@ export default function Dashboard() {
           </span>
         </div>
       </section>
+
+      <MetricsStrip />
 
       <Throughput bins={bins} />
 
