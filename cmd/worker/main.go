@@ -3,7 +3,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -14,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Shasangkawimba/Job-Queue/internal/config"
+	"github.com/Shasangkawimba/Job-Queue/internal/handlers"
 	"github.com/Shasangkawimba/Job-Queue/internal/metrics"
 	"github.com/Shasangkawimba/Job-Queue/internal/store"
 	"github.com/Shasangkawimba/Job-Queue/internal/worker"
@@ -43,36 +43,11 @@ func run(log *slog.Logger) error {
 	}
 	defer st.Close()
 
-	registry := worker.NewRegistry()
-
-	// Handler contoh: hapus/ganti dengan job nyata. Payload berbentuk JSON
-	// bebas; aturan kontrak payload ditentukan di sini.
-	if err := registry.Register("echo", func(ctx context.Context, job store.Job) error {
-		var payload struct {
-			Message string `json:"message"`
-			SleepMS int    `json:"sleep_ms"`
-		}
-		if err := json.Unmarshal(job.Payload, &payload); err != nil {
-			// Payload rusak tidak akan membaik dengan retry.
-			return worker.Permanent(fmt.Errorf("payload echo tidak valid: %w", err))
-		}
-		if payload.SleepMS > 0 {
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case <-time.After(time.Duration(payload.SleepMS) * time.Millisecond):
-			}
-		}
-		log.Info("echo", "job_id", job.ID, "message", payload.Message)
-		return nil
-	}); err != nil {
-		return err
-	}
-
-	// Handler kedua sengaja selalu gagal untuk mencoba jalur retry/backoff.
-	if err := registry.Register("always_fail", func(ctx context.Context, job store.Job) error {
-		return fmt.Errorf("kegagalan disengaja pada attempt %d", job.Attempts)
-	}); err != nil {
+	// Handler terdaftar secara compile-time di internal/handlers.
+	// Untuk menambah kind baru: buat HandlerFunc di sana (wajib idempoten),
+	// lalu daftarkan di RegisterBuiltins — bukan lewat config/plugin.
+	reg := worker.NewRegistry()
+	if err := handlers.RegisterBuiltins(reg); err != nil {
 		return err
 	}
 
@@ -88,15 +63,15 @@ func run(log *slog.Logger) error {
 		HeartbeatEvery: config.DurationEnv("HEARTBEAT_INTERVAL", 10*time.Second),
 	}
 
-	// Metrik proses ini (klaim, retry, throughput) hanya bisa dilihat dari
-	// dalam worker, jadi worker membuka port metrics sendiri.
+	// Metrik proses ini (klaim, durasi job, retry, throughput) hanya bisa
+	// dilihat dari dalam worker, jadi worker membuka port metrics sendiri.
 	mw := metrics.NewWorker()
 	metrics.RegisterQueueGauges(mw.Registry(), metrics.StoreQueueSource(st))
 
 	stopMetrics := startMetricsServer(log, mw.Registry())
 	defer stopMetrics()
 
-	pool := worker.New(st, registry, cfg, log, mw)
+	pool := worker.New(st, reg, cfg, log, mw)
 	return pool.Run(ctx)
 }
 
