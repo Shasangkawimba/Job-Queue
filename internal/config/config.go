@@ -3,6 +3,7 @@ package config
 
 import (
 	"fmt"
+	"log/slog"
 	"os"
 	"strconv"
 	"time"
@@ -30,7 +31,7 @@ func Env(key, def string) string {
 	return def
 }
 
-// IntEnv mengambil env integer dengan nilai default.
+// IntEnv mengambil env integer. Nilai kosong atau tidak valid jatuh ke default.
 func IntEnv(key string, def int) int {
 	v := os.Getenv(key)
 	if v == "" {
@@ -44,6 +45,7 @@ func IntEnv(key string, def int) int {
 }
 
 // DurationEnv mengambil env durasi (format time.ParseDuration).
+// Nilai kosong atau tidak valid jatuh ke default.
 func DurationEnv(key string, def time.Duration) time.Duration {
 	v := os.Getenv(key)
 	if v == "" {
@@ -54,4 +56,16 @@ func DurationEnv(key string, def time.Duration) time.Duration {
 		return def
 	}
 	return d
+}
+
+// LogLevel membaca env LOG_LEVEL (debug|info|warn|error) menjadi slog.Level.
+// Nilai kosong atau tidak dikenal jatuh ke LevelInfo, supaya typo konfigurasi
+// tidak mematikan proses maupun menyalakan log debug secara diam-diam.
+// Dipakai bersama oleh ketiga binary (api, worker, migrate).
+func LogLevel() slog.Level {
+	var lvl slog.Level
+	if err := lvl.UnmarshalText([]byte(Env("LOG_LEVEL", "info"))); err != nil {
+		return slog.LevelInfo
+	}
+	return lvl
 }

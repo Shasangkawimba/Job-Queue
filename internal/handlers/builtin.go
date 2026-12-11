@@ -1,7 +1,6 @@
 // Package handlers menyediakan handler builtin untuk job queue.
-// Handler-wawasan ini dapat didaftarkan ke worker.Registry melalui
-// Register(kind, handler). Semua handler harus idempoten karena sistem
-// menjamin at-least-once delivery.
+// Handler bawaan ini didaftarkan ke worker.Registry melalui RegisterBuiltins.
+// Semua handler harus idempoten karena sistem menjamin at-least-once delivery.
 package handlers
 
 import (
@@ -38,7 +37,7 @@ func EchoHandler(ctx context.Context, job store.Job) error {
 		case <-time.After(time.Duration(p.SleepMS) * time.Millisecond):
 		}
 	}
-	slog.Info("echo", "job_id", job.ID, "message", p.Message)
+	slog.InfoContext(ctx, "echo", "job_id", job.ID, "message", p.Message)
 	return nil
 }
 

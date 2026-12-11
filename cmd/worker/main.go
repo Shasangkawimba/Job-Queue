@@ -21,7 +21,7 @@ import (
 
 func main() {
 	log := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{
-		Level: parseLevel(config.Env("LOG_LEVEL", "info")),
+		Level: config.LogLevel(),
 	}))
 	slog.SetDefault(log)
 
@@ -100,18 +100,5 @@ func startMetricsServer(log *slog.Logger, reg *metrics.Registry) func() {
 		if err := srv.Shutdown(shutdownCtx); err != nil {
 			log.Warn("gagal menutup server metrics", "err", err)
 		}
-	}
-}
-
-func parseLevel(s string) slog.Level {
-	switch s {
-	case "debug":
-		return slog.LevelDebug
-	case "warn":
-		return slog.LevelWarn
-	case "error":
-		return slog.LevelError
-	default:
-		return slog.LevelInfo
 	}
 }

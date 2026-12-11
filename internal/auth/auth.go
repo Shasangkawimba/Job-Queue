@@ -9,14 +9,18 @@ import (
 	"strings"
 )
 
-type contextKey string
+// identityContextKey adalah tipe key context khusus package ini.
+// Tipe struct kosong yang tidak diekspor dipakai sebagai key supaya tidak
+// mungkin bertabrakan dengan key dari package lain (saran dokumentasi
+// context.WithValue: key jangan memakai string polos).
+type identityContextKey struct{}
 
-const identityContextKey contextKey = "auth_identity"
-
-// Config menyimpan konfigurasi API key.
-// Keys memetakan secret token ke identitas pemanggil (mis. "svc-payment").
+// Config menyimpan konfigurasi API key yang sudah di-hash.
+// Token asli tidak disimpan: byHash memetakan SHA-256(token) ke identitas
+// pemanggil (mis. "svc-payment"), sehingga konfigurasi yang ter-dump atau
+// ter-log tidak membocorkan token yang berlaku.
 type Config struct {
-	Keys map[string]string
+	byHash map[[sha256.Size]byte]string
 }
 
 // ParseKeys mengurai string konfigurasi API keys.
@@ -25,9 +29,19 @@ type Config struct {
 //   - "token1,token2" (identitas default "client")
 //   - Whitespace diabaikan.
 func ParseKeys(raw string) *Config {
-	cfg := &Config{Keys: make(map[string]string)}
+	cfg := &Config{byHash: make(map[[sha256.Size]byte]string)}
 	if strings.TrimSpace(raw) == "" {
 		return cfg
+	}
+
+	add := func(token, ident string) {
+		if token == "" {
+			return
+		}
+		if ident == "" {
+			ident = "client"
+		}
+		cfg.byHash[sha256.Sum256([]byte(token))] = ident
 	}
 
 	for _, entry := range strings.Split(raw, ",") {
@@ -36,16 +50,9 @@ func ParseKeys(raw string) *Config {
 			continue
 		}
 		if idx := strings.IndexByte(entry, '='); idx != -1 {
-			token := strings.TrimSpace(entry[:idx])
-			ident := strings.TrimSpace(entry[idx+1:])
-			if token != "" {
-				if ident == "" {
-					ident = "client"
-				}
-				cfg.Keys[token] = ident
-			}
+			add(strings.TrimSpace(entry[:idx]), strings.TrimSpace(entry[idx+1:]))
 		} else {
-			cfg.Keys[entry] = "client"
+			add(entry, "client")
 		}
 	}
 	return cfg
@@ -53,24 +60,24 @@ func ParseKeys(raw string) *Config {
 
 // Enabled mengembalikan true jika ada minimal satu key yang dikonfigurasi.
 func (c *Config) Enabled() bool {
-	return c != nil && len(c.Keys) > 0
+	return c != nil && len(c.byHash) > 0
 }
 
 // Validate memeriksa token menggunakan constant-time comparison atas
 // hash SHA-256 kedua sisi, supaya waktu perbandingan tidak membocorkan
-// panjang token yang valid.
+// panjang token yang valid. Semua key diperiksa tanpa early return, supaya
+// waktu validasi juga tidak membocorkan key ke berapa yang cocok.
 func (c *Config) Validate(token string) (identity string, ok bool) {
 	if !c.Enabled() {
 		return "", false
 	}
 	candidate := sha256.Sum256([]byte(token))
-	for validToken, ident := range c.Keys {
-		want := sha256.Sum256([]byte(validToken))
-		if subtle.ConstantTimeCompare(candidate[:], want[:]) == 1 {
-			return ident, true
+	for hash, ident := range c.byHash {
+		if subtle.ConstantTimeCompare(candidate[:], hash[:]) == 1 {
+			identity, ok = ident, true
 		}
 	}
-	return "", false
+	return identity, ok
 }
 
 // Middleware membuat HTTP middleware untuk memvalidasi header Authorization: Bearer <token>.
@@ -102,7 +109,7 @@ func Middleware(cfg *Config) func(http.Handler) http.Handler {
 				return
 			}
 
-			ctx := context.WithValue(r.Context(), identityContextKey, identity)
+			ctx := context.WithValue(r.Context(), identityContextKey{}, identity)
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
@@ -110,7 +117,7 @@ func Middleware(cfg *Config) func(http.Handler) http.Handler {
 
 // Identity mengambil identitas client dari request context.
 func Identity(ctx context.Context) string {
-	if v := ctx.Value(identityContextKey); v != nil {
+	if v := ctx.Value(identityContextKey{}); v != nil {
 		if s, ok := v.(string); ok {
 			return s
 		}

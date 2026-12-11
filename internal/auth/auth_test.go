@@ -12,26 +12,22 @@ func TestParseKeys(t *testing.T) {
 	tests := []struct {
 		name       string
 		raw        string
-		wantKeys   int
 		wantValids map[string]string
 	}{
 		{
-			name:     "empty",
-			raw:      "",
-			wantKeys: 0,
+			name: "empty",
+			raw:  "",
 		},
 		{
-			name:     "single key without name",
-			raw:      "secret123",
-			wantKeys: 1,
+			name: "single key without name",
+			raw:  "secret123",
 			wantValids: map[string]string{
 				"secret123": "client",
 			},
 		},
 		{
-			name:     "multiple keys with identity",
-			raw:      "key1=producer, key2=consumer , key3 ",
-			wantKeys: 3,
+			name: "multiple keys with identity",
+			raw:  "key1=producer, key2=consumer , key3 ",
 			wantValids: map[string]string{
 				"key1": "producer",
 				"key2": "consumer",
@@ -43,8 +39,9 @@ func TestParseKeys(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg := auth.ParseKeys(tt.raw)
-			if len(cfg.Keys) != tt.wantKeys {
-				t.Fatalf("len(Keys) = %d, want %d", len(cfg.Keys), tt.wantKeys)
+			if cfg.Enabled() != (len(tt.wantValids) > 0) {
+				t.Fatalf("Enabled() = %v, mau %v (token asli tidak disimpan, hanya hash-nya)",
+					cfg.Enabled(), len(tt.wantValids) > 0)
 			}
 			for k, wantIdent := range tt.wantValids {
 				ident, ok := cfg.Validate(k)

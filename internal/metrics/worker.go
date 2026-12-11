@@ -23,12 +23,14 @@ type Worker struct {
 	rate *Rate
 }
 
+// JobDurationBuckets adalah bucket (detik) histogram durasi eksekusi job:
+// 10ms sampai 60s, lebih lebar daripada bucket klaim karena handler bisa
+// berjalan jauh lebih lama daripada satu query klaim.
+var JobDurationBuckets = []float64{0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60}
+
 // NewWorker membuat metrik worker beserta registry-nya.
 func NewWorker() *Worker {
 	reg := NewRegistry()
-
-	// Bucket untuk job duration: dari 10ms sampai 60s
-	jobBuckets := []float64{0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60}
 
 	w := &Worker{
 		reg:              reg,
@@ -38,7 +40,7 @@ func NewWorker() *Worker {
 		deadTotal:        reg.Counter("jobqueue_jobs_dead_total", "Jumlah job yang gagal permanen."),
 		claimErrorsTotal: reg.Counter("jobqueue_claim_errors_total", "Jumlah query klaim yang gagal."),
 		claimDuration:    reg.Histogram("jobqueue_claim_duration_seconds", "Durasi query klaim job (detik).", nil),
-		jobDuration:      reg.Histogram("jobqueue_job_duration_seconds", "Durasi eksekusi job (detik).", jobBuckets),
+		jobDuration:      reg.Histogram("jobqueue_job_duration_seconds", "Durasi eksekusi job (detik).", JobDurationBuckets),
 		rate:             NewRate(60 * time.Second),
 	}
 
