@@ -50,8 +50,10 @@ jobs:
       - name: go build
         run: go build ./...
 
+      # -p 1: package store/api berbagi satu TEST_DATABASE_URL dan saling
+      # TRUNCATE, jadi binary antar-package jalan sekuensial (e2e pakai DB sendiri).
       - name: go test (race detector)
-        run: go test -race -count=1 ./...
+        run: go test -race -count=1 -p 1 ./...
 
   web:
     runs-on: ubuntu-latest
@@ -137,3 +139,38 @@ jobs:
       - name: bersihkan
         if: always()
         run: docker compose down -v
+
+  # Push image ke GHCR hanya dari branch main / tag — PR cukup membuktikan
+  # image bisa dibangun lewat job docker di atas, tanpa menulis ke registry.
+  push:
+    needs: [test, web, docker]
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/metadata-action@v5
+        id: meta
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=sha,prefix=sha-
+            type=semver,pattern={{version}}
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}

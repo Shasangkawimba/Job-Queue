@@ -33,11 +33,14 @@ web-dev: ## dashboard di :3000 (proxy ke API di :8080)
 dev: ## api + worker + dashboard
 	$(MAKE) -j3 api worker web-dev
 
+# -p 1: package store/api berbagi TEST_DATABASE_URL yang sama dan saling
+# TRUNCATE, jadi test binary antar-package harus jalan sekuensial.
+# Package e2e memakai database _e2e sendiri agar tidak ikut berebut.
 test: ## unit + integration test (butuh TEST_DATABASE_URL)
-	$(GO) test ./...
+	$(GO) test -p 1 ./...
 
 test-race: ## sama seperti test, dengan race detector (yang dipakai CI)
-	$(GO) test -race -count=1 ./...
+	$(GO) test -race -count=1 -p 1 ./...
 
 vet:
 	$(GO) vet ./...
