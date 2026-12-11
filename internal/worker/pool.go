@@ -112,9 +112,9 @@ func (c *Config) withDefaults() {
 // metrics, sehingga worker tidak bergantung pada library metrics apa pun.
 type Observer interface {
 	Claim(d time.Duration, count int, err error)
-	Completed()
-	Retried()
-	Dead()
+	Completed(d time.Duration)
+	Retried(d time.Duration)
+	Dead(d time.Duration)
 }
 
 // Pool menjalankan N goroutine yang mengklaim dan mengeksekusi job.
@@ -221,6 +221,9 @@ func (p *Pool) loop(ctx context.Context, n int) {
 // execute menjalankan satu job beserta heartbeat lease dan pencatatan hasil.
 func (p *Pool) execute(job store.Job, log *slog.Logger) {
 	log = log.With("job_id", job.ID, "kind", job.Kind, "attempt", job.Attempts)
+	if job.TraceID != nil && *job.TraceID != "" {
+		log = log.With("trace_id", *job.TraceID)
+	}
 
 	// Job in-flight tetap diberi kesempatan selesai saat shutdown (tidak ikut
 	// batal bersama ctx), tapi tidak boleh hidup selamanya: batasnya lease.
@@ -244,7 +247,7 @@ func (p *Pool) execute(job store.Job, log *slog.Logger) {
 			return
 		}
 		if p.obs != nil {
-			p.obs.Completed()
+			p.obs.Completed(elapsed)
 		}
 		log.Info("job selesai", "durasi", elapsed)
 		return
@@ -260,13 +263,13 @@ func (p *Pool) execute(job store.Job, log *slog.Logger) {
 	}
 	if res.Status == store.StatusDead {
 		if p.obs != nil {
-			p.obs.Dead()
+			p.obs.Dead(elapsed)
 		}
 		log.Error("job gagal permanen", "err", err, "durasi", elapsed)
 		return
 	}
 	if p.obs != nil {
-		p.obs.Retried()
+		p.obs.Retried(elapsed)
 	}
 	log.Warn("job gagal, akan di-retry", "err", err, "retry_at", res.RetryAt, "durasi", elapsed)
 }

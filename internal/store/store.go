@@ -43,6 +43,9 @@ type Job struct {
 	CreatedAt      time.Time       `json:"created_at"`
 	UpdatedAt      time.Time       `json:"updated_at"`
 	FinishedAt     *time.Time      `json:"finished_at,omitempty"`
+	// TraceID adalah X-Request-ID dari request yang meng-enqueue job ini.
+	// Disimpan agar log API dan log worker untuk satu job bisa dihubungkan.
+	TraceID *string `json:"trace_id,omitempty"`
 }
 
 // EnqueueInput adalah parameter untuk membuat job baru.
@@ -53,6 +56,7 @@ type EnqueueInput struct {
 	Priority    int
 	RunAt       *time.Time
 	MaxAttempts int
+	TraceID     string
 }
 
 // Store membungkus pgx pool.
@@ -92,9 +96,9 @@ func (s *Store) Close() { s.db.Close() }
 func (s *Store) Pool() *pgxpool.Pool { return s.db }
 
 const enqueueSQL = `
-INSERT INTO jobs (queue, kind, payload, priority, run_at, max_attempts)
-VALUES ($1, $2, $3, $4, COALESCE($5::timestamptz, now()), $6)
-RETURNING id, queue, kind, payload, status, priority, attempts, max_attempts, run_at, created_at, updated_at`
+INSERT INTO jobs (queue, kind, payload, priority, run_at, max_attempts, trace_id)
+VALUES ($1, $2, $3, $4, COALESCE($5::timestamptz, now()), $6, NULLIF($7, ''))
+RETURNING id, queue, kind, payload, status, priority, attempts, max_attempts, run_at, created_at, updated_at, trace_id`
 
 // Enqueue menyisipkan satu job dan mengembalikan baris hasilnya.
 func (s *Store) Enqueue(ctx context.Context, in EnqueueInput) (Job, error) {
@@ -114,10 +118,10 @@ func (s *Store) Enqueue(ctx context.Context, in EnqueueInput) (Job, error) {
 	var job Job
 	var payload []byte
 	err := s.db.QueryRow(ctx, enqueueSQL,
-		in.Queue, in.Kind, in.Payload, in.Priority, in.RunAt, in.MaxAttempts,
+		in.Queue, in.Kind, in.Payload, in.Priority, in.RunAt, in.MaxAttempts, in.TraceID,
 	).Scan(
 		&job.ID, &job.Queue, &job.Kind, &payload, &job.Status, &job.Priority,
-		&job.Attempts, &job.MaxAttempts, &job.RunAt, &job.CreatedAt, &job.UpdatedAt,
+		&job.Attempts, &job.MaxAttempts, &job.RunAt, &job.CreatedAt, &job.UpdatedAt, &job.TraceID,
 	)
 	if err != nil {
 		return Job{}, fmt.Errorf("enqueue: %w", err)
@@ -161,10 +165,10 @@ claimed AS (
     WHERE j.id = picked.id
     RETURNING j.id, j.queue, j.kind, j.payload, j.status, j.priority,
               j.attempts, j.max_attempts, j.run_at, j.locked_by,
-              j.lease_expires_at, j.created_at, j.updated_at
+              j.lease_expires_at, j.created_at, j.updated_at, j.trace_id
 )
 SELECT id, queue, kind, payload, status, priority, attempts, max_attempts,
-       run_at, locked_by, lease_expires_at, created_at, updated_at
+       run_at, locked_by, lease_expires_at, created_at, updated_at, trace_id
 FROM claimed
 ORDER BY priority DESC, run_at ASC, id ASC`
 
@@ -187,7 +191,7 @@ func (s *Store) ClaimBatch(ctx context.Context, workerID string, limit int, leas
 		if err := rows.Scan(
 			&job.ID, &job.Queue, &job.Kind, &payload, &job.Status, &job.Priority,
 			&job.Attempts, &job.MaxAttempts, &job.RunAt, &job.LockedBy,
-			&job.LeaseExpiresAt, &job.CreatedAt, &job.UpdatedAt,
+			&job.LeaseExpiresAt, &job.CreatedAt, &job.UpdatedAt, &job.TraceID,
 		); err != nil {
 			return nil, fmt.Errorf("scan claimed job: %w", err)
 		}
@@ -289,7 +293,7 @@ func (s *Store) ExtendLease(ctx context.Context, id int64, leaseDuration time.Du
 }
 
 const jobColumns = `id, queue, kind, payload, status, priority, attempts, max_attempts,
-    last_error, run_at, locked_by, lease_expires_at, created_at, updated_at, finished_at`
+    last_error, run_at, locked_by, lease_expires_at, created_at, updated_at, finished_at, trace_id`
 
 func scanJob(row pgx.Row) (Job, error) {
 	var job Job
@@ -297,7 +301,7 @@ func scanJob(row pgx.Row) (Job, error) {
 	err := row.Scan(
 		&job.ID, &job.Queue, &job.Kind, &payload, &job.Status, &job.Priority,
 		&job.Attempts, &job.MaxAttempts, &job.LastError, &job.RunAt, &job.LockedBy,
-		&job.LeaseExpiresAt, &job.CreatedAt, &job.UpdatedAt, &job.FinishedAt,
+		&job.LeaseExpiresAt, &job.CreatedAt, &job.UpdatedAt, &job.FinishedAt, &job.TraceID,
 	)
 	if err != nil {
 		return Job{}, err

@@ -354,8 +354,8 @@ func TestMigrateIdempotent(t *testing.T) {
 	if err := st.Pool().QueryRow(ctx, "SELECT count(*) FROM schema_migrations").Scan(&count); err != nil {
 		t.Fatalf("hitung schema_migrations: %v", err)
 	}
-	if count != 1 {
-		t.Fatalf("versi migrasi tercatat = %d, mau 1", count)
+	if count != 2 {
+		t.Fatalf("versi migrasi tercatat = %d, mau 2 (0001 + 0002)", count)
 	}
 
 	// Pastikan tabel jobs masih utuh setelah migrasi dijalankan dua kali.

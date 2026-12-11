@@ -17,12 +17,19 @@ type Worker struct {
 	claimErrorsTotal *Counter
 	claimDuration    *Histogram
 
+	// JobDuration histogram untuk melacak berapa lama job dijalankan
+	jobDuration *Histogram
+
 	rate *Rate
 }
 
 // NewWorker membuat metrik worker beserta registry-nya.
 func NewWorker() *Worker {
 	reg := NewRegistry()
+
+	// Bucket untuk job duration: dari 10ms sampai 60s
+	jobBuckets := []float64{0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60}
+
 	w := &Worker{
 		reg:              reg,
 		claimedTotal:     reg.Counter("jobqueue_jobs_claimed_total", "Jumlah job yang berhasil diklaim worker."),
@@ -31,12 +38,17 @@ func NewWorker() *Worker {
 		deadTotal:        reg.Counter("jobqueue_jobs_dead_total", "Jumlah job yang gagal permanen."),
 		claimErrorsTotal: reg.Counter("jobqueue_claim_errors_total", "Jumlah query klaim yang gagal."),
 		claimDuration:    reg.Histogram("jobqueue_claim_duration_seconds", "Durasi query klaim job (detik).", nil),
+		jobDuration:      reg.Histogram("jobqueue_job_duration_seconds", "Durasi eksekusi job (detik).", jobBuckets),
 		rate:             NewRate(60 * time.Second),
 	}
 
 	reg.GaugeFunc("jobqueue_claim_duration_p99_seconds",
 		"Perkiraan p99 durasi klaim, dihitung dari bucket histogram.", nil,
 		func() float64 { return w.claimDuration.Quantile(0.99) })
+
+	reg.GaugeFunc("jobqueue_job_duration_p99_seconds",
+		"Perkiraan p99 durasi eksekusi job, dihitung dari bucket histogram.", nil,
+		func() float64 { return w.jobDuration.Quantile(0.99) })
 
 	reg.GaugeFunc("jobqueue_throughput_per_second",
 		"Job selesai per detik, rata-rata 60 detik terakhir.", nil,
@@ -59,13 +71,20 @@ func (w *Worker) Claim(d time.Duration, count int, err error) {
 }
 
 // Completed mencatat job yang selesai sukses.
-func (w *Worker) Completed() {
+func (w *Worker) Completed(d time.Duration) {
 	w.completedTotal.Inc()
+	w.jobDuration.Observe(d.Seconds())
 	w.rate.Add(1)
 }
 
 // Retried mencatat job yang dikembalikan ke antrean.
-func (w *Worker) Retried() { w.retriesTotal.Inc() }
+func (w *Worker) Retried(d time.Duration) {
+	w.retriesTotal.Inc()
+	w.jobDuration.Observe(d.Seconds())
+}
 
 // Dead mencatat job yang gagal permanen.
-func (w *Worker) Dead() { w.deadTotal.Inc() }
+func (w *Worker) Dead(d time.Duration) {
+	w.deadTotal.Inc()
+	w.jobDuration.Observe(d.Seconds())
+}

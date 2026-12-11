@@ -131,3 +131,28 @@ func TestRegisterQueueGaugesCachesAndReportsErrors(t *testing.T) {
 		t.Fatalf("kegagalan scrape harus tercatat sekali, bukan sekali per gauge\n---\n%s", text)
 	}
 }
+
+// TestWorkerJobDurationHistogram memastikan durasi eksekusi dari Completed,
+// Retried, dan Dead masuk ke histogram yang sama, plus gauge p99-nya terdaftar.
+func TestWorkerJobDurationHistogram(t *testing.T) {
+	w := NewWorker()
+	w.Completed(1500 * time.Millisecond)
+	w.Retried(250 * time.Millisecond)
+	w.Dead(2 * time.Second)
+
+	text := w.Registry().Text()
+	for _, want := range []string{
+		"# TYPE jobqueue_job_duration_seconds histogram",
+		`jobqueue_job_duration_seconds_bucket{le="+Inf"} 3`,
+		"jobqueue_job_duration_seconds_count 3",
+		"jobqueue_job_duration_seconds_sum 3.75",
+		"jobqueue_job_duration_p99_seconds",
+		"jobqueue_jobs_completed_total 1",
+		"jobqueue_jobs_retries_total 1",
+		"jobqueue_jobs_dead_total 1",
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("output worker tidak memuat %q\n---\n%s", want, text)
+		}
+	}
+}
