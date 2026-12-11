@@ -16,6 +16,7 @@ export interface Job {
   created_at: string;
   updated_at: string;
   finished_at?: string | null;
+  trace_id?: string | null;
 }
 
 export interface Stats {
@@ -40,6 +41,7 @@ export interface LiveMetrics {
   available: boolean;
   throughput_per_second?: number | null;
   claim_p99_seconds?: number | null;
+  job_duration_p99_seconds?: number | null;
   retries_total?: number | null;
   pending?: number | null;
 }

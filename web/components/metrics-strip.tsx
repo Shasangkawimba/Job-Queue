@@ -41,6 +41,7 @@ export default function MetricsStrip() {
     <section className="gauges" aria-label="Metrik worker" data-state={on ? "on" : "off"}>
       <Gauge label="throughput" value={on ? rate(live?.throughput_per_second) : "—"} />
       <Gauge label="p99 klaim" value={on ? p99(live?.claim_p99_seconds) : "—"} />
+      <Gauge label="p99 job" value={on ? p99(live?.job_duration_p99_seconds) : "—"} />
       <Gauge label="retry" value={on ? total(live?.retries_total) : "—"} />
       <Gauge label="antrean" value={on ? total(live?.pending) : "—"} />
       <p className="gauges-source mono">

@@ -24,6 +24,7 @@ export async function GET() {
         available: true,
         throughput_per_second: read(values, "jobqueue_throughput_per_second"),
         claim_p99_seconds: read(values, "jobqueue_claim_duration_p99_seconds"),
+        job_duration_p99_seconds: read(values, "jobqueue_job_duration_p99_seconds"),
         retries_total: read(values, "jobqueue_jobs_retries_total"),
         pending: read(values, 'jobqueue_queue_length{status="pending"}'),
       },
