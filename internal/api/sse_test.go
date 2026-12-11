@@ -45,7 +45,7 @@ func TestStreamSendsSnapshot(t *testing.T) {
 	}
 
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	srv := httptest.NewServer(api.NewServer(st, logger, nil).Routes())
+	srv := httptest.NewServer(api.NewServer(st, logger, nil, nil).Routes())
 	defer srv.Close()
 
 	reqCtx, cancelReq := context.WithTimeout(ctx, 5*time.Second)

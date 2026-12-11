@@ -48,6 +48,8 @@ services:
     environment:
       DATABASE_URL: *dsn
       API_ADDR: ":8080"
+      # Kosong = auth /v1 nonaktif (dev). Prod: set API_KEYS=token1=svc-a,token2=svc-b
+      API_KEYS: "${API_KEYS:-}"
       DB_MAX_CONNS: "10"
       LOG_LEVEL: info
     ports:

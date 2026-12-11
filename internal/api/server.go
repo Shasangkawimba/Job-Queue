@@ -13,6 +13,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 
+	"github.com/Shasangkawimba/Job-Queue/internal/auth"
 	"github.com/Shasangkawimba/Job-Queue/internal/metrics"
 	"github.com/Shasangkawimba/Job-Queue/internal/store"
 )
@@ -22,11 +23,12 @@ type Server struct {
 	store *store.Store
 	log   *slog.Logger
 	reg   *metrics.Registry
+	cfg   *auth.Config
 }
 
 // NewServer membuat server API. Registry metrics boleh nil (dibuat baru),
 // dan panjang antrean didaftarkan sebagai gauge dari database.
-func NewServer(st *store.Store, log *slog.Logger, reg *metrics.Registry) *Server {
+func NewServer(st *store.Store, log *slog.Logger, reg *metrics.Registry, cfg *auth.Config) *Server {
 	if log == nil {
 		log = slog.Default()
 	}
@@ -34,10 +36,14 @@ func NewServer(st *store.Store, log *slog.Logger, reg *metrics.Registry) *Server
 		reg = metrics.NewRegistry()
 	}
 	metrics.RegisterQueueGauges(reg, metrics.StoreQueueSource(st))
-	return &Server{store: st, log: log, reg: reg}
+	return &Server{store: st, log: log, reg: reg, cfg: cfg}
 }
 
 // Routes mengembalikan http.Handler lengkap dengan middleware.
+//
+// /healthz dan /metrics sengaja di luar auth: healthcheck tidak bisa membawa
+// token, dan endpoint metrics diasumsikan hanya terjangkau dari jaringan
+// internal (Prometheus). Semua /v1/* wajib Bearer token bila API_KEYS di-set.
 func (s *Server) Routes() http.Handler {
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
@@ -49,21 +55,35 @@ func (s *Server) Routes() http.Handler {
 	// Metrik Prometheus: panjang antrean dibaca dari database saat scrape.
 	r.Handle("/metrics", s.reg.Handler())
 
-	// Stream SSE sengaja di luar middleware.Timeout: koneksi berumur panjang,
-	// sedangkan endpoint lain dibatasi 15 detik.
-	r.Get("/v1/stream", s.handleStream)
-
 	r.Group(func(r chi.Router) {
-		r.Use(middleware.Timeout(15 * time.Second))
+		r.Use(auth.Middleware(s.cfg))
 
-		r.Route("/v1", func(r chi.Router) {
-			r.Post("/jobs", s.handleEnqueue)
-			r.Get("/jobs", s.handleList)
-			r.Get("/jobs/{id}", s.handleGet)
-			r.Get("/stats", s.handleStats)
+		// Stream SSE sengaja di luar middleware.Timeout: koneksi berumur panjang,
+		// sedangkan endpoint lain dibatasi 15 detik.
+		r.Get("/v1/stream", s.handleStream)
+
+		r.Group(func(r chi.Router) {
+			r.Use(middleware.Timeout(15 * time.Second))
+
+			r.Route("/v1", func(r chi.Router) {
+				r.Post("/jobs", s.handleEnqueue)
+				r.Get("/jobs", s.handleList)
+				r.Get("/jobs/{id}", s.handleGet)
+				r.Get("/stats", s.handleStats)
+			})
 		})
 	})
 	return r
+}
+
+// reqLog mengembalikan logger yang membawa request_id (trace ID) dan
+// identitas client, supaya satu request bisa ditelusuri lintas handler.
+func (s *Server) reqLog(r *http.Request) *slog.Logger {
+	log := s.log.With("request_id", middleware.GetReqID(r.Context()))
+	if ident := auth.Identity(r.Context()); ident != "" {
+		log = log.With("client", ident)
+	}
+	return log
 }
 
 type enqueueRequest struct {
@@ -95,13 +115,15 @@ func (s *Server) handleEnqueue(w http.ResponseWriter, r *http.Request) {
 		Priority:    req.Priority,
 		RunAt:       req.RunAt,
 		MaxAttempts: req.MaxAttempts,
+		TraceID:     middleware.GetReqID(r.Context()),
 	})
 	if err != nil {
-		s.log.Error("enqueue gagal", "err", err)
+		s.reqLog(r).Error("enqueue gagal", "err", err)
 		writeError(w, http.StatusInternalServerError, "gagal menyimpan job")
 		return
 	}
 
+	s.reqLog(r).Info("job di-enqueue", "job_id", job.ID, "kind", job.Kind, "queue", job.Queue)
 	w.Header().Set("Location", "/v1/jobs/"+strconv.FormatInt(job.ID, 10))
 	writeJSON(w, http.StatusCreated, job)
 }
@@ -118,7 +140,7 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		s.log.Error("get job gagal", "err", err, "id", id)
+		s.reqLog(r).Error("get job gagal", "err", err, "id", id)
 		writeError(w, http.StatusInternalServerError, "gagal membaca job")
 		return
 	}
@@ -137,7 +159,7 @@ func (s *Server) handleList(w http.ResponseWriter, r *http.Request) {
 
 	jobs, err := s.store.List(r.Context(), status, limit)
 	if err != nil {
-		s.log.Error("list job gagal", "err", err)
+		s.reqLog(r).Error("list job gagal", "err", err)
 		writeError(w, http.StatusInternalServerError, "gagal membaca daftar job")
 		return
 	}
@@ -147,7 +169,7 @@ func (s *Server) handleList(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleStats(w http.ResponseWriter, r *http.Request) {
 	st, err := s.store.Stats(r.Context())
 	if err != nil {
-		s.log.Error("stats gagal", "err", err)
+		s.reqLog(r).Error("stats gagal", "err", err)
 		writeError(w, http.StatusInternalServerError, "gagal membaca statistik")
 		return
 	}

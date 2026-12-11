@@ -6,6 +6,9 @@ export const runtime = "nodejs";
 // Browser hanya bicara ke origin Next.js; route ini yang menyambung ke API Go,
 // jadi tidak ada CORS dan tidak perlu membuka port 8080 ke publik.
 const API_BASE = process.env.API_BASE_URL ?? "http://127.0.0.1:8080";
+// Bila API Go memakai API_KEYS, proxy server-side yang membawa tokennya;
+// browser tidak pernah melihat key ini.
+const API_KEY = process.env.API_KEY ?? "";
 
 export async function GET(req: NextRequest) {
   const upstreamURL = new URL("/v1/stream", API_BASE);
@@ -15,7 +18,10 @@ export async function GET(req: NextRequest) {
   let upstream: Response;
   try {
     upstream = await fetch(upstreamURL, {
-      headers: { Accept: "text/event-stream" },
+      headers: {
+        Accept: "text/event-stream",
+        ...(API_KEY ? { Authorization: `Bearer ${API_KEY}` } : {}),
+      },
       cache: "no-store",
       signal: req.signal,
     });

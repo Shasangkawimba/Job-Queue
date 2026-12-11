@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Shasangkawimba/Job-Queue/internal/api"
+	"github.com/Shasangkawimba/Job-Queue/internal/auth"
 	"github.com/Shasangkawimba/Job-Queue/internal/config"
 	"github.com/Shasangkawimba/Job-Queue/internal/metrics"
 	"github.com/Shasangkawimba/Job-Queue/internal/store"
@@ -39,9 +40,15 @@ func run(log *slog.Logger) error {
 	}
 	defer st.Close()
 
+	cfg := auth.ParseKeys(os.Getenv("API_KEYS"))
+	if !cfg.Enabled() {
+		// Dev-friendly default, tapi jangan sampai prod diam-diam terbuka.
+		log.Warn("API_KEYS kosong: autentikasi /v1 nonaktif (hanya untuk development)")
+	}
+
 	srv := &http.Server{
 		Addr:              config.Env("API_ADDR", ":8080"),
-		Handler:           api.NewServer(st, log, metrics.NewRegistry()).Routes(),
+		Handler:           api.NewServer(st, log, metrics.NewRegistry(), cfg).Routes(),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      30 * time.Second,
